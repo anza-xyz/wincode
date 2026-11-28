@@ -1148,6 +1148,44 @@ unsafe impl<'de, C: Config> SchemaReadContext<'de, C, context::Len> for String {
     }
 }
 
+/// Implements `SchemaWrite` and `SchemaRead` for a smart pointer to `str`
+/// (`Box<str>`, `Rc<str>`, `Arc<str>`), with the same encoding as `String`.
+macro_rules! impl_str_container {
+    ($container:ident $(, $cfg:meta)?) => {
+        #[cfg(all(feature = "alloc" $(, $cfg)?))]
+        unsafe impl<C: Config> SchemaWrite<C> for $container<str> {
+            type Src = $container<str>;
+
+            #[inline]
+            fn size_of(src: &Self::Src) -> WriteResult<usize> {
+                <str as SchemaWrite<C>>::size_of(src)
+            }
+
+            #[inline]
+            fn write(writer: impl Writer, src: &Self::Src) -> WriteResult<()> {
+                C::LengthEncoding::prealloc_check::<u8>(src.len())?;
+                <str as SchemaWrite<C>>::write(writer, src)
+            }
+        }
+
+        #[cfg(all(feature = "alloc" $(, $cfg)?))]
+        unsafe impl<'de, C: Config> SchemaRead<'de, C> for $container<str> {
+            type Dst = $container<str>;
+
+            #[inline]
+            fn read(reader: impl Reader<'de>, dst: &mut MaybeUninit<Self::Dst>) -> ReadResult<()> {
+                let s = <String as SchemaRead<'de, C>>::get(reader)?;
+                dst.write(s.into());
+                Ok(())
+            }
+        }
+    };
+}
+
+impl_str_container!(Box);
+impl_str_container!(Rc);
+impl_str_container!(Arc, target_has_atomic = "ptr");
+
 #[cfg(feature = "alloc")]
 unsafe impl<T, C: Config> SchemaWrite<C> for LinkedList<T>
 where
