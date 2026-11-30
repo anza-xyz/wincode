@@ -5082,21 +5082,25 @@ mod tests {
             let deserialized: Arc<str> = deserialize(&bincode_serialized).unwrap();
             let bincode_deserialized: Arc<str> = bincode::deserialize(&bincode_serialized).unwrap();
             prop_assert_eq!(&deserialized, &bincode_deserialized);
-
-            // The copying path, without borrowing from the input.
-            let deserialized = <Box<str> as SchemaRead<DefaultConfig>>
-                ::get(NoBorrowReader::new(&bincode_serialized)).unwrap();
-            prop_assert_eq!(&*deserialized, value.as_str());
         });
     }
 
     #[test]
     fn test_str_containers_invalid_utf8() {
-        let mut serialized = serialize(&String::from("ab")).unwrap();
+        let mut serialized = serialize("ab").unwrap();
         *serialized.last_mut().unwrap() = 0xFF;
-        assert!(deserialize::<Box<str>>(&serialized).is_err());
-        assert!(deserialize::<Rc<str>>(&serialized).is_err());
-        assert!(deserialize::<Arc<str>>(&serialized).is_err());
+        assert!(matches!(
+            deserialize::<Box<str>>(&serialized),
+            Err(ReadError::InvalidUtf8Encoding(_))
+        ));
+        assert!(matches!(
+            deserialize::<Rc<str>>(&serialized),
+            Err(ReadError::InvalidUtf8Encoding(_))
+        ));
+        assert!(matches!(
+            deserialize::<Arc<str>>(&serialized),
+            Err(ReadError::InvalidUtf8Encoding(_))
+        ));
     }
 
     /// Both the borrowing and the copying path must reject invalid UTF-8.

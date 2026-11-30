@@ -1174,8 +1174,19 @@ macro_rules! impl_str_container {
 
             #[inline]
             fn read(reader: impl Reader<'de>, dst: &mut MaybeUninit<Self::Dst>) -> ReadResult<()> {
-                let s = <String as SchemaRead<'de, C>>::get(reader)?;
-                dst.write(s.into());
+                let bytes = <$container<[u8]> as SchemaRead<'de, C>>::get(reader)?;
+                core::str::from_utf8(&bytes).map_err(invalid_utf8_encoding)?;
+
+                // SAFETY: UTF-8 was validated above. [u8] and str have identical
+                // layouts and length metadata. The allocation is fresh and unshared,
+                // with no other strong or weak pointers to it. Ownership is transferred
+                // exactly once, preserving the allocation and its reference counts.
+                let s = unsafe {
+                    $container::<str>::from_raw(
+                        $container::into_raw(bytes) as *mut str
+                    )
+                };
+                dst.write(s);
                 Ok(())
             }
         }
