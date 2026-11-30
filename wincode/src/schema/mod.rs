@@ -5059,6 +5059,50 @@ mod tests {
         });
     }
 
+    #[test]
+    fn test_str_containers() {
+        proptest!(proptest_cfg(), |(value: String)| {
+            let bincode_serialized = bincode::serialize(&value).unwrap();
+
+            let boxed: Box<str> = value.clone().into_boxed_str();
+            prop_assert_eq!(&serialize(&boxed).unwrap(), &bincode_serialized);
+            let deserialized: Box<str> = deserialize(&bincode_serialized).unwrap();
+            let bincode_deserialized: Box<str> = bincode::deserialize(&bincode_serialized).unwrap();
+            prop_assert_eq!(&deserialized, &bincode_deserialized);
+            prop_assert_eq!(&*deserialized, value.as_str());
+
+            let rc: Rc<str> = Rc::from(value.as_str());
+            prop_assert_eq!(&serialize(&rc).unwrap(), &bincode_serialized);
+            let deserialized: Rc<str> = deserialize(&bincode_serialized).unwrap();
+            let bincode_deserialized: Rc<str> = bincode::deserialize(&bincode_serialized).unwrap();
+            prop_assert_eq!(&deserialized, &bincode_deserialized);
+
+            let arc: Arc<str> = Arc::from(value.as_str());
+            prop_assert_eq!(&serialize(&arc).unwrap(), &bincode_serialized);
+            let deserialized: Arc<str> = deserialize(&bincode_serialized).unwrap();
+            let bincode_deserialized: Arc<str> = bincode::deserialize(&bincode_serialized).unwrap();
+            prop_assert_eq!(&deserialized, &bincode_deserialized);
+        });
+    }
+
+    #[test]
+    fn test_str_containers_invalid_utf8() {
+        let mut serialized = serialize("ab").unwrap();
+        *serialized.last_mut().unwrap() = 0xFF;
+        assert!(matches!(
+            deserialize::<Box<str>>(&serialized),
+            Err(ReadError::InvalidUtf8Encoding(_))
+        ));
+        assert!(matches!(
+            deserialize::<Rc<str>>(&serialized),
+            Err(ReadError::InvalidUtf8Encoding(_))
+        ));
+        assert!(matches!(
+            deserialize::<Arc<str>>(&serialized),
+            Err(ReadError::InvalidUtf8Encoding(_))
+        ));
+    }
+
     /// Both the borrowing and the copying path must reject invalid UTF-8.
     #[test]
     fn test_string_invalid_utf8() {
