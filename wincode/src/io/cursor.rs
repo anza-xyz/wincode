@@ -2,7 +2,6 @@
 use alloc::vec::Vec;
 use {
     super::*,
-    core::ptr::copy_nonoverlapping,
     slice::{SliceMutUnchecked, SliceScopedUnchecked},
 };
 
@@ -143,7 +142,7 @@ where
         // - `advance_slice_checked` guarantees that `src` is exactly `dst.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap
         //   with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), dst.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), dst.len()) }
         Ok(())
     }
 
@@ -154,7 +153,7 @@ where
         // - `advance_slice_checked` guarantees that `src` is exactly `dst.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap
         //   with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) }
         Ok(())
     }
 
@@ -197,7 +196,7 @@ impl Writer for Cursor<&mut [MaybeUninit<u8>]> {
         // - `advance_slice_mut_checked` guarantees that `dst` is exactly `src.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap
         //   with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
 
         Ok(())
     }
@@ -220,7 +219,7 @@ impl Writer for Cursor<&mut [u8]> {
         // - `advance_slice_mut_checked` guarantees that `dst` is exactly `src.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap
         //   with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
         Ok(())
     }
 
@@ -253,7 +252,7 @@ impl<const N: usize> Writer for Cursor<&mut MaybeUninit<[u8; N]>> {
         // - `advance_slice_mut_checked` guarantees that `dst` is exactly `src.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap
         //   with the internal buffer.
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
 
         Ok(())
     }
@@ -368,7 +367,7 @@ pub(super) mod vec {
         prepare_write(inner, *pos, src.len())?;
         // SAFETY: `prepare_write` ensured at least `*pos + src.len()` capacity is
         // available.
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), inner.as_mut_ptr().add(*pos), src.len()) };
+        unsafe { copy_bytes(src.as_ptr(), inner.as_mut_ptr().add(*pos), src.len()) };
         // SAFETY: `prepare_write` initialized any gap before `*pos`, and we
         // just wrote `src.len()` bytes starting at `*pos`.
         unsafe { add_len(inner, pos, src.len()) };
@@ -420,7 +419,7 @@ impl<'a> Writer for VecPosUnchecked<'a> {
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap with
         //   the internal buffer.
         unsafe {
-            copy_nonoverlapping(
+            copy_bytes(
                 src.as_ptr(),
                 self.inner.as_mut_ptr().add(*self.pos),
                 src.len(),
