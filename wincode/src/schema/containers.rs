@@ -91,7 +91,7 @@ use {
 use {
     crate::{
         context,
-        error::read_length_encoding_overflow,
+        error::{read_length_encoding_overflow, write_length_encoding_overflow},
         schema::{
             SchemaReadContext, size_of_elem_slice, write_elem_iter_prealloc_check,
             write_elem_slice_prealloc_check,
@@ -101,6 +101,7 @@ use {
         boxed::Box as AllocBox,
         collections::{self, BTreeMap as AllocBTreeMap, BTreeSet as AllocBTreeSet},
         rc::Rc as AllocRc,
+        string::String as AllocString,
         vec,
     },
 };
@@ -115,6 +116,29 @@ use {
 /// A [`Vec`](std::vec::Vec) with a customizable length encoding.
 #[cfg(feature = "alloc")]
 pub struct Vec<T, Len>(PhantomData<Len>, PhantomData<T>);
+
+/// A [`String`](std::string::String) with a customizable length encoding.
+///
+/// # Examples
+///
+/// ```
+/// # #[cfg(all(feature = "alloc", feature = "derive"))] {
+/// # use wincode::{containers, len::FixIntLen};
+/// # use wincode_derive::{SchemaWrite, SchemaRead};
+/// #[derive(SchemaWrite, SchemaRead, PartialEq, Debug)]
+/// struct MyStruct {
+///     #[wincode(with = "containers::String<FixIntLen<u32>>")]
+///     name: String,
+/// }
+///
+/// let my_struct = MyStruct { name: "abc".into() };
+/// let bytes = wincode::serialize(&my_struct).unwrap();
+/// assert_eq!(bytes, [3, 0, 0, 0, b'a', b'b', b'c']);
+/// assert_eq!(my_struct, wincode::deserialize(&bytes).unwrap());
+/// # }
+/// ```
+#[cfg(feature = "alloc")]
+pub struct String<Len>(PhantomData<Len>);
 
 /// A [`VecDeque`](std::collections::VecDeque) with a customizable length encoding.
 #[cfg(feature = "alloc")]
@@ -317,6 +341,43 @@ where
         let len = Len::read_prealloc_check::<T::Dst>(reader.by_ref())?;
         <vec::Vec<T>>::read_with_context(context::Len(len), reader, dst)?;
         Ok(())
+    }
+}
+
+#[cfg(feature = "alloc")]
+unsafe impl<Len, C: ConfigCore> SchemaWrite<C> for String<Len>
+where
+    Len: SeqLen<C>,
+{
+    type Src = AllocString;
+
+    #[inline]
+    fn size_of(src: &Self::Src) -> WriteResult<usize> {
+        Len::write_bytes_needed(src.len())?
+            .checked_add(src.len())
+            .ok_or_else(|| write_length_encoding_overflow("usize::MAX"))
+    }
+
+    #[inline]
+    fn write(mut writer: impl Writer, src: &Self::Src) -> WriteResult<()> {
+        Len::prealloc_check::<u8>(src.len())?;
+        Len::write(writer.by_ref(), src.len())?;
+        writer.write(src.as_bytes())?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "alloc")]
+unsafe impl<'de, Len, C: ConfigCore> SchemaRead<'de, C> for String<Len>
+where
+    Len: SeqLen<C>,
+{
+    type Dst = AllocString;
+
+    #[inline]
+    fn read(mut reader: impl Reader<'de>, dst: &mut MaybeUninit<Self::Dst>) -> ReadResult<()> {
+        let len = Len::read_prealloc_check::<u8>(reader.by_ref())?;
+        <AllocString as SchemaReadContext<C, _>>::read_with_context(context::Len(len), reader, dst)
     }
 }
 
