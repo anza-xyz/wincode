@@ -5086,6 +5086,26 @@ mod tests {
     }
 
     #[test]
+    fn test_string_container() {
+        proptest!(proptest_cfg(), |(value: String)| {
+            let serialized = <containers::String<FixIntLen<u32>>>::serialize(&value).unwrap();
+            prop_assert_eq!(&serialized[..4], &(value.len() as u32).to_le_bytes());
+            prop_assert_eq!(&serialized[4..], value.as_bytes());
+            prop_assert_eq!(<containers::String<FixIntLen<u32>>>::deserialize(&serialized).unwrap(), value);
+        });
+
+        type Limited = containers::String<FixIntLen<u32, 2>>;
+        assert!(<Limited>::serialize(&String::from("abc")).is_err());
+        assert!(matches!(
+            <Limited>::deserialize(&[3, 0, 0, 0, b'a', b'b', b'c']),
+            Err(ReadError::PreallocationSizeLimit {
+                needed: 3,
+                limit: 2
+            })
+        ));
+    }
+
+    #[test]
     fn test_str_containers_invalid_utf8() {
         let mut serialized = serialize("ab").unwrap();
         *serialized.last_mut().unwrap() = 0xFF;

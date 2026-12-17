@@ -1066,13 +1066,12 @@ unsafe impl<C: Config> SchemaWrite<C> for String {
 
     #[inline]
     fn size_of(src: &Self::Src) -> WriteResult<usize> {
-        <str as SchemaWrite<C>>::size_of(src)
+        <containers::String<C::LengthEncoding>>::size_of(src)
     }
 
     #[inline]
     fn write(writer: impl Writer, src: &Self::Src) -> WriteResult<()> {
-        C::LengthEncoding::prealloc_check::<u8>(src.len())?;
-        <str as SchemaWrite<C>>::write(writer, src)
+        <containers::String<C::LengthEncoding>>::write(writer, src)
     }
 }
 
@@ -1111,14 +1110,13 @@ unsafe impl<'de, C: Config> SchemaRead<'de, C> for String {
     type Dst = String;
 
     #[inline]
-    fn read(mut reader: impl Reader<'de>, dst: &mut MaybeUninit<Self::Dst>) -> ReadResult<()> {
-        let len = C::LengthEncoding::read_prealloc_check::<u8>(reader.by_ref())?;
-        <String as SchemaReadContext<C, _>>::read_with_context(context::Len(len), reader, dst)
+    fn read(reader: impl Reader<'de>, dst: &mut MaybeUninit<Self::Dst>) -> ReadResult<()> {
+        <containers::String<C::LengthEncoding>>::read(reader, dst)
     }
 }
 
 #[cfg(feature = "alloc")]
-unsafe impl<'de, C: Config> SchemaReadContext<'de, C, context::Len> for String {
+unsafe impl<'de, C: ConfigCore> SchemaReadContext<'de, C, context::Len> for String {
     type Dst = String;
 
     #[inline]
