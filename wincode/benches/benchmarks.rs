@@ -32,7 +32,7 @@ use {
         Bencher, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main,
         measurement::WallTime,
     },
-    rand::{Rng as _, SeedableRng},
+    rand::{RngExt as _, SeedableRng},
     serde::{Deserialize, Serialize},
     std::{
         collections::{BTreeMap, BTreeSet, HashMap, HashSet, LinkedList, VecDeque},
