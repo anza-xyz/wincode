@@ -391,13 +391,18 @@ impl FieldsExt for Fields<Field> {
         &self,
         prefix: Option<&str>,
     ) -> impl Iterator<Item = (&Field, Cow<'_, Ident>)> + Clone {
-        self.iter().enumerate().map(move |(index, field)| {
+        let mut alpha = anon_ident_iter(prefix);
+        self.iter().map(move |field| {
             (
                 field,
                 if let Some(ident) = &field.ident {
                     Cow::Borrowed(ident)
                 } else {
-                    Cow::Owned(anon_ident(index, prefix))
+                    Cow::Owned(
+                        alpha
+                            .next()
+                            .expect("alpha iterator should never be exhausted"),
+                    )
                 },
             )
         })
@@ -412,20 +417,17 @@ impl FieldsExt for Fields<Field> {
     }
 }
 
-fn anon_ident(index: usize, prefix: Option<&str>) -> Ident {
-    let prefix = prefix.unwrap_or("");
-    let ch = char::from(b'a' + (index % 26) as u8);
-    let wrap = index / 26;
-    let name = if wrap == 0 {
-        format!("{prefix}{ch}")
-    } else {
-        format!("{}{}{}", prefix, ch, wrap - 1)
-    };
-    Ident::new(&name, Span::call_site())
-}
-
 fn anon_ident_iter(prefix: Option<&str>) -> impl Iterator<Item = Ident> + Clone + use<'_> {
-    (0..).map(move |index| anon_ident(index, prefix))
+    let prefix = prefix.unwrap_or("");
+    ('a'..='z').cycle().enumerate().map(move |(i, ch)| {
+        let wrap = i / 26;
+        let name = if wrap == 0 {
+            format!("{prefix}{ch}")
+        } else {
+            format!("{}{}{}", prefix, ch, wrap - 1)
+        };
+        Ident::new(&name, Span::call_site())
+    })
 }
 
 #[derive(FromVariant)]
@@ -707,12 +709,15 @@ impl SchemaArgs {
         self.validate_variant_tags()?;
         match &self.data {
             Data::Struct(fields) => {
-                for field in fields.iter() {
+                for field in fields.unskipped_iter() {
                     field.validate_inference()?;
                 }
             }
             Data::Enum(variants) => {
-                for field in variants.iter().flat_map(|variant| variant.fields.iter()) {
+                for field in variants
+                    .iter()
+                    .flat_map(|variant| variant.fields.unskipped_iter())
+                {
                     field.validate_inference()?;
                 }
             }
@@ -886,8 +891,18 @@ impl VisitMut for InferGeneric<'_> {
 struct InferenceCount(usize);
 
 impl Visit<'_> for InferenceCount {
-    fn visit_type_infer(&mut self, _: &syn::TypeInfer) {
-        self.0 += 1;
+    fn visit_generic_argument(&mut self, ga: &GenericArgument) {
+        if let GenericArgument::Type(Type::Infer(_)) = ga {
+            self.0 += 1;
+        }
+        visit::visit_generic_argument(self, ga);
+    }
+
+    fn visit_type_array(&mut self, array: &syn::TypeArray) {
+        if let Type::Infer(_) = &*array.elem {
+            self.0 += 1;
+        }
+        visit::visit_type_array(self, array);
     }
 }
 
@@ -1130,6 +1145,39 @@ mod tests {
             assert!(diagnostic.contains("compile_error"));
             assert!(diagnostic.contains("2 inference placeholders"));
             assert!(diagnostic.contains("only 1 type argument"));
+        }
+    }
+
+    #[test]
+    fn allows_non_wincode_type_infer_placeholders() {
+        let input = parse_quote! {
+            struct Valid {
+                #[wincode(with = "containers::Vec<_, BincodeLen<{ LIMIT as _ }>>")]
+                values: Vec<u8>,
+            }
+        };
+        assert!(SchemaArgs::from_derive_input(&input).is_ok());
+    }
+
+    #[test]
+    fn skips_inference_validation_for_skipped_fields() {
+        for input in [
+            parse_quote! {
+                struct Skipped {
+                    #[wincode(skip, with = "Adapter<_, _>")]
+                    field: u8,
+                }
+            },
+            parse_quote! {
+                enum SkippedEnum {
+                    Variant {
+                        #[wincode(skip, with = "Adapter<_, _>")]
+                        field: u8,
+                    },
+                }
+            },
+        ] {
+            assert!(SchemaArgs::from_derive_input(&input).is_ok());
         }
     }
 
