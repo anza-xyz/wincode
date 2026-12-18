@@ -1,7 +1,4 @@
-use {
-    super::*,
-    core::{marker::PhantomData, ptr::copy_nonoverlapping},
-};
+use {super::*, core::marker::PhantomData};
 
 /// Split the given mutable slice by `len` bytes, advancing the slice by `len` bytes, or
 /// returning an error if the input slice does not have at least `len` bytes remaining.
@@ -83,7 +80,7 @@ unsafe impl<'a> Reader<'a> for SliceUnchecked<'a, u8> {
         //    slice in bounds for the next `dst.len()` bytes, we assume that `chunk` is a valid,
         //    in bounds, `dst.len()` bytes slice.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(chunk.as_ptr(), dst.as_mut_ptr(), dst.len()) };
+        unsafe { copy_bytes(chunk.as_ptr(), dst.as_mut_ptr(), dst.len()) };
         Ok(())
     }
 
@@ -97,7 +94,7 @@ unsafe impl<'a> Reader<'a> for SliceUnchecked<'a, u8> {
         //    slice in bounds for the next `dst.len()` bytes, we assume that `chunk` is a valid,
         //    in bounds, `dst.len()` bytes slice.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(chunk.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) };
+        unsafe { copy_bytes(chunk.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) };
         Ok(())
     }
 
@@ -181,7 +178,7 @@ unsafe impl<'a> Reader<'a> for SliceMutUnchecked<'a, u8> {
         //    slice in bounds for the next `dst.len()` bytes, we assume that `chunk` is a valid,
         //    in bounds, `dst.len()` bytes slice.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(chunk.as_ptr(), dst.as_mut_ptr(), dst.len()) };
+        unsafe { copy_bytes(chunk.as_ptr(), dst.as_mut_ptr(), dst.len()) };
         Ok(())
     }
 
@@ -195,7 +192,7 @@ unsafe impl<'a> Reader<'a> for SliceMutUnchecked<'a, u8> {
         //    slice in bounds for the next `dst.len()` bytes, we assume that `chunk` is a valid,
         //    in bounds, `dst.len()` bytes slice.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(chunk.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) };
+        unsafe { copy_bytes(chunk.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) };
         Ok(())
     }
 
@@ -303,7 +300,7 @@ unsafe impl<'a> Reader<'a> for &'a [u8] {
         // - `advance_slice_checked` guarantees that `src` is exactly `dst.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap
         //   with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr(), dst.len()) };
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr(), dst.len()) };
         Ok(())
     }
 
@@ -316,7 +313,7 @@ unsafe impl<'a> Reader<'a> for &'a [u8] {
         // - `advance_slice_checked` guarantees that `src` is exactly `dst.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap
         //   with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) };
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) };
         Ok(())
     }
 
@@ -378,7 +375,7 @@ unsafe impl<'a> Reader<'a> for &'a mut [u8] {
         // SAFETY:
         // - `take_borrowed` guarantees that `src` is exactly `dst.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr(), dst.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr(), dst.len()) }
         Ok(())
     }
 
@@ -388,7 +385,7 @@ unsafe impl<'a> Reader<'a> for &'a mut [u8] {
         // SAFETY:
         // - `take_borrowed` guarantees that `src` is exactly `dst.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `dst` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast::<u8>(), dst.len()) }
         Ok(())
     }
 
@@ -413,7 +410,7 @@ impl Writer for SliceMutUnchecked<'_, u8> {
         //    slice in bounds for the next `src.len()` bytes, we assume that `dst` is a valid,
         //    in bounds, `src.len()` bytes slice.
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
         Ok(())
     }
 }
@@ -429,7 +426,7 @@ impl Writer for SliceMutUnchecked<'_, MaybeUninit<u8>> {
         //    slice in bounds for the next `src.len()` bytes, we assume that `dst` is a valid,
         //    in bounds, `src.len()` bytes slice.
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
         Ok(())
     }
 }
@@ -453,7 +450,7 @@ impl Writer for &mut [MaybeUninit<u8>] {
         };
 
         // SAFETY: `advance_slice_mut_checked` guarantees that `dst` is exactly `src.len()` bytes.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
         Ok(())
     }
 }
@@ -480,7 +477,7 @@ impl Writer for &mut [u8] {
         // - `advance_slice_mut_checked` guarantees that `dst` is exactly `src.len()` bytes.
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap
         //   with the internal buffer.
-        unsafe { copy_nonoverlapping(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
+        unsafe { copy_bytes(src.as_ptr(), dst.as_mut_ptr().cast(), src.len()) }
         Ok(())
     }
 }

@@ -28,7 +28,7 @@ impl<'a> Writer for VecUnchecked<'a> {
         // - Given Rust's aliasing rules, we can assume that `src` does not overlap with
         //   the internal buffer.
         unsafe {
-            core::ptr::copy_nonoverlapping(
+            copy_bytes(
                 src.as_ptr(),
                 self.inner.as_mut_ptr().add(cur_len),
                 src.len(),

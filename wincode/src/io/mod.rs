@@ -62,6 +62,50 @@ pub(super) const fn transpose<const N: usize, T>(
     unsafe { transmute(src) }
 }
 
+const INLINE_COPY_MAX: usize = 16;
+
+/// Dynamic-length copies on Solana wire types are mostly 1–16 bytes, where a libc
+/// `memcpy` call costs more than the copy itself; those lengths are copied inline.
+#[inline(always)]
+pub(crate) unsafe fn copy_bytes(src: *const u8, dst: *mut u8, len: usize) {
+    unsafe {
+        match len {
+            0 => {}
+            1..=3 => copy_up_to_three_bytes(src, dst, len),
+            4..=7 => copy_as_two_overlapping::<u32>(src, dst, len),
+            8..=INLINE_COPY_MAX => copy_as_two_overlapping::<u64>(src, dst, len),
+            _ => ptr::copy_nonoverlapping(src, dst, len),
+        }
+    }
+}
+
+// The caller guarantees `size_of::<T>() <= len <= 2 * size_of::<T>()`, so the two
+// words cover `len` exactly and `tail` cannot underflow.
+#[allow(clippy::arithmetic_side_effects)]
+#[inline(always)]
+unsafe fn copy_as_two_overlapping<T: Copy>(src: *const u8, dst: *mut u8, len: usize) {
+    let tail = len - mem::size_of::<T>();
+    unsafe {
+        let head = src.cast::<T>().read_unaligned();
+        let last = src.add(tail).cast::<T>().read_unaligned();
+        dst.cast::<T>().write_unaligned(head);
+        dst.add(tail).cast::<T>().write_unaligned(last);
+    }
+}
+
+// The caller guarantees `1 <= len <= 3`.
+#[allow(clippy::arithmetic_side_effects)]
+#[inline(always)]
+unsafe fn copy_up_to_three_bytes(src: *const u8, dst: *mut u8, len: usize) {
+    let (mid, last) = (len / 2, len - 1);
+    unsafe {
+        let (a, b, c) = (*src, *src.add(mid), *src.add(last));
+        *dst = a;
+        *dst.add(mid) = b;
+        *dst.add(last) = c;
+    }
+}
+
 /// Trait for structured reading of bytes from a source into potentially uninitialized memory.
 ///
 /// # Borrowing semantics
@@ -680,3 +724,38 @@ mod limit_reader;
 #[cfg(test)]
 pub(crate) mod test_util;
 pub use limit_reader::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::arithmetic_side_effects, clippy::cast_possible_truncation)]
+    fn copy_bytes_matches_slice_copy_for_every_inline_length_and_alignment() {
+        let src: [u8; 64] = core::array::from_fn(|i| i as u8 + 1);
+        for len in 0..=INLINE_COPY_MAX + 8 {
+            for src_offset in 0..8 {
+                for dst_offset in 0..8 {
+                    let mut dst = [0u8; 64];
+                    unsafe {
+                        copy_bytes(
+                            src.as_ptr().add(src_offset),
+                            dst.as_mut_ptr().add(dst_offset),
+                            len,
+                        )
+                    };
+                    assert_eq!(
+                        &dst[dst_offset..dst_offset + len],
+                        &src[src_offset..src_offset + len],
+                        "len {len}, src offset {src_offset}, dst offset {dst_offset}"
+                    );
+                    let untouched = dst[..dst_offset].iter().chain(&dst[dst_offset + len..]);
+                    assert!(
+                        untouched.clone().all(|&b| b == 0),
+                        "len {len} wrote outside its range"
+                    );
+                }
+            }
+        }
+    }
+}
