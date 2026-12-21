@@ -47,7 +47,7 @@
 use {
     crate::{
         config::{self, ConfigCore, DefaultConfig},
-        error::{ReadResult, WriteResult},
+        error::{ReadResult, WriteResult, write_length_encoding_overflow},
         io::*,
         len::SeqLen,
     },
@@ -422,7 +422,18 @@ pub trait SchemaReadOwned<C: ConfigCore>: for<'de> SchemaRead<'de, C> {}
 impl<T, C: ConfigCore> SchemaReadOwned<C> for T where T: for<'de> SchemaRead<'de, C> {}
 
 #[inline(always)]
-#[allow(clippy::arithmetic_side_effects)]
+fn checked_seq_write_size<Len: SeqLen<C>, C: ConfigCore>(
+    len: usize,
+    elem_size: usize,
+) -> WriteResult<usize> {
+    let len_bytes = Len::write_bytes_needed(len)?;
+    elem_size
+        .checked_mul(len)
+        .and_then(|payload| len_bytes.checked_add(payload))
+        .ok_or_else(|| write_length_encoding_overflow("usize::MAX"))
+}
+
+#[inline(always)]
 fn size_of_elem_iter<T, Len, C>(
     value: impl ExactSizeIterator<Item: Borrow<T::Src>>,
 ) -> WriteResult<usize>
@@ -432,13 +443,15 @@ where
     T: SchemaWrite<C>,
 {
     if let TypeMeta::Static { size, .. } = T::TYPE_META {
-        return Ok(Len::write_bytes_needed(value.len())? + size * value.len());
+        return checked_seq_write_size::<Len, C>(value.len(), size);
     }
-    // Extremely unlikely a type-in-memory's size will overflow usize::MAX.
-    Ok(Len::write_bytes_needed(value.len())?
-        + (value
-            .map(|x| T::size_of(x.borrow()))
-            .try_fold(0usize, |acc, x| x.map(|x| acc + x))?))
+    let len_bytes = Len::write_bytes_needed(value.len())?;
+    value
+        .map(|x| T::size_of(x.borrow()))
+        .try_fold(len_bytes, |acc, x| {
+            acc.checked_add(x?)
+                .ok_or_else(|| write_length_encoding_overflow("usize::MAX"))
+        })
 }
 
 #[inline(always)]
@@ -485,8 +498,7 @@ where
     }
 
     if let TypeMeta::Static { size, .. } = T::TYPE_META {
-        #[allow(clippy::arithmetic_side_effects)]
-        let needed = Len::write_bytes_needed(len)? + size * len;
+        let needed = checked_seq_write_size::<Len, C>(len, size)?;
         // SAFETY: `needed` covers the encoded length plus exactly `len` items, which is
         // what `write_elems!` writes, fully initializing the trusted window. It writes
         // at most `len` items (never past the window) and errors before `finish` if the
@@ -518,7 +530,6 @@ where
 }
 
 #[inline(always)]
-#[allow(clippy::arithmetic_side_effects)]
 /// Variant of [`write_elem_iter`] specialized for slices, which can opt into
 /// an optimized implementation for bytes (`u8`s).
 fn write_elem_slice<T, Len, C>(mut writer: impl Writer, src: &[T::Src]) -> WriteResult<()>
@@ -533,7 +544,7 @@ where
         zero_copy: true,
     } = T::TYPE_META
     {
-        let needed = Len::write_bytes_needed(src.len())? + src.len() * size;
+        let needed = checked_seq_write_size::<Len, C>(src.len(), size)?;
         // SAFETY: `needed` is the size of the encoded length plus the size of the slice (bytes).
         // `Len::write` and `writer.write(src)` will write `needed` bytes,
         // fully initializing the trusted window.
