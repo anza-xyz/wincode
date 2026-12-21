@@ -1986,9 +1986,9 @@ dependencies = [
 
 [[package]]
 name = "solana-address"
-version = "2.9.1"
+version = "2.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be0593f366326b960d2ec7b1a3d21608e59e2aa85a95211ea5413294affe5af4"
+checksum = "eb9545648a9ea12d28272087d8eea2fc98b4eb31195025b28a112174dc3010ab"
 dependencies = [
  "borsh",
  "five8",
@@ -2198,11 +2198,13 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
  "curve25519-dalek-derive",
+ "digest 0.11.2",
  "ed25519",
  "hashbrown 0.15.5",
  "rustc_version",
  "sha2 0.11.1",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
