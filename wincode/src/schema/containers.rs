@@ -1548,12 +1548,14 @@ where
 mod tests {
     use {
         crate::{
-            Deserialize, ReadError, Serialize,
-            containers::{self, CheckUniqueKeys},
+            Deserialize, ReadError, SchemaWrite, Serialize, WriteError,
+            config::DefaultConfig,
+            containers::{self, CheckUniqueKeys, encode_from_iter},
             deserialize,
             len::{BincodeLen, UseIntLen},
             serialize,
         },
+        core::iter::repeat_n,
         std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::RandomState},
     };
 
@@ -1674,5 +1676,79 @@ mod tests {
 
         // The `u16` prefix is not interchangeable with the default `u64` one.
         assert!(<containers::BTreeMap<u32, u64, BincodeLen>>::deserialize(&bytes).is_err());
+    }
+
+    #[test]
+    fn encode_from_iter_rejects_trusted_window_overflow() {
+        // Addition wrap: 8-byte BincodeLen prefix + 1 * (usize::MAX - 7) wraps to 0.
+        let mut buf = [0u8; 16];
+        let err = encode_from_iter::<u8, BincodeLen, DefaultConfig>(
+            &mut buf[..],
+            repeat_n(0xAAu8, usize::MAX - 7),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            WriteError::LengthEncodingOverflow("usize::MAX")
+        ));
+        assert_eq!(buf, [0u8; 16]);
+
+        // Addition wrap with u64 elements into Vec: 8 + 8 * (usize::MAX / 8) wraps to 0.
+        let mut out = Vec::new();
+        let err = encode_from_iter::<u64, BincodeLen, DefaultConfig>(
+            &mut out,
+            repeat_n(0x4141_4141_4141_4141u64, usize::MAX / size_of::<u64>()),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            WriteError::LengthEncodingOverflow("usize::MAX")
+        ));
+        assert!(out.is_empty());
+
+        // Multiplication overflow: 8 * (usize::MAX / 8 + 1) overflows usize.
+        let mut out = Vec::new();
+        let err = encode_from_iter::<u64, BincodeLen, DefaultConfig>(
+            &mut out,
+            repeat_n(0u64, (usize::MAX / size_of::<u64>()) + 1),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            WriteError::LengthEncodingOverflow("usize::MAX")
+        ));
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn from_into_iterator_size_of_rejects_overflow() {
+        struct HugeSeq(usize);
+
+        impl IntoIterator for HugeSeq {
+            type Item = u64;
+            type IntoIter = core::iter::RepeatN<u64>;
+
+            fn into_iter(self) -> Self::IntoIter {
+                repeat_n(0u64, self.0)
+            }
+        }
+
+        impl IntoIterator for &HugeSeq {
+            type Item = u64;
+            type IntoIter = core::iter::RepeatN<u64>;
+
+            fn into_iter(self) -> Self::IntoIter {
+                repeat_n(0u64, self.0)
+            }
+        }
+
+        let err = <containers::FromIntoIterator<HugeSeq, BincodeLen> as SchemaWrite<
+            DefaultConfig,
+        >>::size_of(&HugeSeq(usize::MAX / size_of::<u64>()))
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            WriteError::LengthEncodingOverflow("usize::MAX")
+        ));
     }
 }
