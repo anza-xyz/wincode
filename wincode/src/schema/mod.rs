@@ -2730,6 +2730,39 @@ mod tests {
     }
 
     #[test]
+    fn test_zero_copy_repr_hint_order() {
+        #[derive(SchemaWrite, SchemaRead, Debug, PartialEq)]
+        #[wincode(internal)]
+        #[repr(align(4), C)]
+        struct AlignFirst {
+            a: [u8; 4],
+        }
+
+        assert!(matches!(
+            <AlignFirst as SchemaWrite<DefaultConfig>>::TYPE_META,
+            TypeMeta::Static {
+                size: 4,
+                zero_copy: true
+            }
+        ));
+
+        assert!(matches!(
+            <AlignFirst as SchemaRead<'_, DefaultConfig>>::TYPE_META,
+            TypeMeta::Static {
+                size: 4,
+                zero_copy: true
+            }
+        ));
+
+        let serialized = serialize(&AlignFirst { a: [1, 2, 3, 4] }).unwrap();
+        let aligned = AlignFirst {
+            a: serialized.try_into().unwrap(),
+        };
+        let deserialized: &AlignFirst = deserialize(&aligned.a).unwrap();
+        assert_eq!(deserialized, &aligned);
+    }
+
+    #[test]
     fn test_zero_copy_padding_disqualification() {
         #[derive(SchemaWrite, SchemaRead)]
         #[wincode(internal)]
