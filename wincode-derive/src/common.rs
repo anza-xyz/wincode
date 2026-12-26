@@ -4,7 +4,7 @@ use {
         ast::{Data, Fields, NestedMeta, Style},
         util::Flag,
     },
-    proc_macro2::{Span, TokenStream},
+    proc_macro2::{Group, Span, TokenStream},
     quote::{ToTokens as _, quote},
     std::{
         borrow::Cow,
@@ -16,6 +16,7 @@ use {
         DeriveInput, Expr, GenericArgument, Generics, Ident, Lifetime, LitInt, Member, Path, Type,
         TypeImplTrait, TypeParamBound, TypeReference, TypeTraitObject, Visibility, parse_quote,
         spanned::Spanned,
+        token,
         visit::{self, Visit},
         visit_mut::{self, VisitMut},
     },
@@ -776,8 +777,10 @@ pub(crate) fn extract_repr(input: &DeriveInput, trait_impl: &'static str) -> Res
                 return Ok(());
             }
 
-            // Parse left over input.
-            _ = meta.input.parse::<TokenStream>();
+            // Skip only this hint's arguments (e.g., `align(8)`), so the hints after it are checked.
+            if meta.input.peek(token::Paren) {
+                meta.input.parse::<Group>()?;
+            }
 
             Ok(())
         })?;
@@ -1069,6 +1072,32 @@ mod tests {
                 Pair<containers::Box<[containers::Pod<Foo<Bar<u8>>>]>, containers::Pod<u16>>
             )
         )
+    }
+
+    #[test]
+    fn test_extract_repr_checks_every_hint() {
+        let extract = |hints: TokenStream| {
+            let input = parse_quote!(
+                #[repr(#hints)]
+                struct Foo;
+            );
+            extract_repr(&input, "SchemaRead")
+        };
+
+        for hints in [quote!(C), quote!(C, align(8)), quote!(align(8), C)] {
+            let repr = extract(hints).unwrap();
+            assert!(matches!(repr.layout, Layout::C));
+        }
+
+        for hints in [
+            quote!(packed),
+            quote!(C, packed(2)),
+            quote!(Rust, packed),
+            quote!(Rust, packed(2)),
+        ] {
+            let err = extract(hints).err().expect("packed must be rejected");
+            assert!(err.to_string().contains("cannot be derived"), "{err}");
+        }
     }
 
     #[test]
